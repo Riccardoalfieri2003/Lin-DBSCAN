@@ -28,6 +28,32 @@
                 "isDefault": true
             },
             "detail": "Build Voxel-Level DBSCAN demo."
+        },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: Build Iso-Density Clustering",
+            "command": "g++",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-g",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/VoxelGrid.cpp",
+                "${workspaceFolder}/src/IsoDensityClustering.cpp",
+                "${workspaceFolder}/main_isodensity_clustering.cpp",
+                "-o",
+                "${workspaceFolder}/isodensity_clustering.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "Build Iso-Density (Density-Similarity) clustering demo."
         }
     ],
     "version": "2.0.0"

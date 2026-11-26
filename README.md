@@ -34,16 +34,23 @@ $$\mathcal{N}_\epsilon(p) = \{ q \in D \mid \|p - q\|_2 \le \epsilon \}$$
    - Propagates cluster labels back to points in a single pass.
    - **Time Complexity**: **$O(N + V)$**, where $V$ is the number of occupied voxels ($V \ll N$ for dense datasets).
 
-3. **Point-Level DBSCAN (`PointDBSCAN`)**:
+3. **Iso-Density / Density-Similarity Clustering (`IsoDensityClustering`)**:
+   - Groups adjacent voxels that exhibit comparable point density (iso-density level sets).
+   - Prevents classical DBSCAN "leakage" where touching dense and sparse objects merge into a single giant cluster.
+   - Filters sparse background noise below `minPointsPerVoxel`.
+   - Supports both absolute density difference thresholds $|\rho_1 - \rho_2| \le \tau$ and relative ratio thresholds $\min/\max \ge \alpha$.
+   - **Time Complexity**: **$O(N + V)$** strictly linear time.
+
+4. **Point-Level DBSCAN (`PointDBSCAN`)**:
    - Classical point-level DBSCAN accelerated using the voxel grid.
    - Uses the 27 neighbor voxels as an $O(1)$ candidate generator, followed by exact Euclidean distance checks $\|p - q\|_2 \le \epsilon$.
    - **Time Complexity**: **$O(N)$ expected**.
 
-4. **Modular Project Layout & Test Suites**:
-   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `PointDBSCAN.h`).
-   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `PointDBSCAN.cpp`).
-   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, and point DBSCAN.
-   - `main_voxel_dbscan.cpp`: Executable demo of Voxel-Level DBSCAN.
+5. **Modular Project Layout & Test Suites**:
+   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `IsoDensityClustering.h`, `PointDBSCAN.h`).
+   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `IsoDensityClustering.cpp`, `PointDBSCAN.cpp`).
+   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, point DBSCAN, and iso-density clustering.
+   - Executable demos: `main_voxel_dbscan.cpp` and `main_isodensity_clustering.cpp` with interactive 2D Matplotlib visualization.
 
 ---
 
@@ -85,42 +92,65 @@ where $p_1, p_2, p_3$ are large prime constants. This minimizes bucket collision
    $$\text{Cluster}(p_i) = \text{Cluster}(\text{Voxel}(p_i))$$
    Unassigned voxels remain marked as noise ($-1$).
 
+### Iso-Density (Density-Similarity / Level-Set) Clustering Algorithm
+
+While classical DBSCAN connects any two points as long as both belong to regions above a fixed density threshold ($minPts$), real-world data often consists of multiple coexisting density regimes (e.g. dense obstacle surfaces surrounded by medium-density foliage or light sensor spray). Standard DBSCAN erroneously merges them together whenever they touch.
+
+**Iso-Density Clustering** partitions the point cloud into coherent density level sets by enforcing both spatial proximity and local density continuity:
+
+1. **Voxel Density**:
+   $$\rho(V) = |V.\text{pointIndices}|$$
+   Any voxel with $\rho(V) < \text{minPointsPerVoxel}$ is immediately filtered out as noise.
+
+2. **Density Compatibility Metric**:
+   Two spatially adjacent voxels $V_1, V_2 \in \text{Adj}_{26}$ are connected if:
+   - **Absolute Difference**: $|\rho(V_1) - \rho(V_2)| \le \tau_{\text{diff}}$
+   - **Relative Ratio** *(optional)*: $\frac{\min(\rho(V_1), \rho(V_2))}{\max(\rho(V_1), \rho(V_2))} \ge \alpha$
+   - **Cluster Seed Bounding** *(optional)*: $|\rho(V_2) - \rho(\text{seed})| \le \tau_{\text{cluster}}$, preventing unbounded gradient drift.
+
+3. **Graph Extraction ($O(V)$)**:
+   A BFS queue expands clusters across compatible adjacent voxels. Discontinuous density boundaries prevent cluster leakage.
+
+4. **Point Assignment ($O(N)$)**:
+   Each point inherits its voxel's cluster assignment.
+
 ---
 
 ## 4. Computational Complexity & Advantages
 
-| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN |
-| :--- | :--- | :--- | :--- | :--- |
-| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
-| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel |
-| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** |
-| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** |
-| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ |
-| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) |
+| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN | Iso-Density Clustering |
+| :--- | :--- | :--- | :--- | :--- | :--- |
+| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
+| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel | $O(1)$ per voxel |
+| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** | **$O(N + V)$** |
+| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** |
+| **Separates Touching Densities** | No | No | No | No | **Yes (discontinuity check)** |
+| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ | $O(N + V)$ |
+| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) | High (voxel aggregation) |
 
-### Key Advantages of Voxel-Level DBSCAN:
+### Key Advantages:
 - **Graph Reduction ($V \ll N$)**: In typical LiDAR clouds (e.g., $10^6$ points), points are tightly concentrated on surfaces and objects. Many points fall into the same voxels, compressing the problem into tens of thousands of active voxels ($V$). The BFS traversal runs only over $V$ elements.
 - **Constant Neighbor Queries**: Neighborhood lookups query a fixed 27-cell stencil regardless of total cloud size.
 - **Linear Memory & Time**: Both insertion and cluster assignment scale strictly with $O(N)$.
+- **Density Discontinuity Robustness**: Iso-Density prevents low-density "bridges" from causing unintended cluster merging.
 
 ---
 
-## 5. Roadmap: Planned Clustering Algorithms
+## 5. Roadmap: Remaining Planned Algorithms
 
 The voxel grid serves as a foundation for multiple grid-based spatial algorithms:
 
-1. **Density-Similarity Clustering (Iso-Density / Level-Set)**:
-   - Clusters adjacent voxels that exhibit comparable point density:
-     $$|\rho(V_1) - \rho(V_2)| \le \tau_{\text{diff}} \quad \text{or} \quad \frac{\min(\rho_1, \rho_2)}{\max(\rho_1, \rho_2)} \ge \alpha$$
-   - Useful for segmenting objects of varying density regimes (e.g., dense object cores vs. sparse foliage or background spray).
-
-2. **Occupancy Connected Components (Euclidean Cluster Extraction)**:
+1. **Occupancy Connected Components (Euclidean Cluster Extraction)**:
    - Merges all adjacent non-empty voxels into clusters regardless of density.
    - Ultra-fast $O(V)$ obstacle extraction for real-time robotic navigation and automotive LiDAR.
 
-3. **Density-Peak / Watershed Gradient Clustering**:
+2. **Density-Peak / Watershed Gradient Clustering**:
    - Computes local discrete density gradients across the 27-neighborhood.
    - Traverses uphill toward local density maxima to cleanly separate touching clusters.
+
+3. **Surface Normal & Geometric Region Growing**:
+   - Computes local covariance and normal vectors for each voxel.
+   - Merges adjacent voxels sharing aligned surface normals ($\vec{n}_1 \cdot \vec{n}_2 \ge \cos \theta$) to extract planar and geometric structures (walls, floors, obstacles).
 
 4. **Surface Normal & Geometric Region Growing**:
    - Computes local covariance and normal vectors for each voxel.
@@ -133,22 +163,26 @@ The voxel grid serves as a foundation for multiple grid-based spatial algorithms
 ```text
 Lin-DBSCAN/
 ├── include/
-│   ├── PointDBSCAN.h       # Point-level DBSCAN class declaration
-│   ├── VoxelDBSCAN.h       # Voxel-level DBSCAN class declaration
-│   └── VoxelGrid.h         # Core 3D spatial hash grid & VoxelCell definitions
+│   ├── IsoDensityClustering.h # Iso-Density / Similarity clustering declaration
+│   ├── PointDBSCAN.h          # Point-level DBSCAN class declaration
+│   ├── VoxelDBSCAN.h          # Voxel-level DBSCAN class declaration
+│   └── VoxelGrid.h            # Core 3D spatial hash grid & VoxelCell definitions
 ├── src/
-│   ├── PointDBSCAN.cpp     # Point-level DBSCAN implementation
-│   ├── VoxelDBSCAN.cpp     # Voxel-level DBSCAN implementation
-│   └── VoxelGrid.cpp       # Grid construction & neighborhood querying
+│   ├── IsoDensityClustering.cpp # Iso-Density clustering implementation
+│   ├── PointDBSCAN.cpp        # Point-level DBSCAN implementation
+│   ├── VoxelDBSCAN.cpp        # Voxel-level DBSCAN implementation
+│   └── VoxelGrid.cpp          # Grid construction & neighborhood querying
 ├── tests/
-│   ├── test_point_dbscan.cpp   # Unit tests for PointDBSCAN
-│   ├── test_voxel_dbscan.cpp   # Unit tests for VoxelDBSCAN
-│   └── test_voxel_grid.cpp     # Unit tests for VoxelGrid hashing & bounds
+│   ├── test_isodensity_clustering.cpp # Unit tests for IsoDensityClustering
+│   ├── test_point_dbscan.cpp          # Unit tests for PointDBSCAN
+│   ├── test_voxel_dbscan.cpp          # Unit tests for VoxelDBSCAN
+│   └── test_voxel_grid.cpp            # Unit tests for VoxelGrid hashing & bounds
 ├── .vscode/
-│   └── tasks.json          # Build configurations for VS Code
+│   └── tasks.json             # Build configurations for VS Code
 ├── .gitignore
-├── main_voxel_dbscan.cpp   # Executable demonstration program
-└── README.md               # Project documentation
+├── main_isodensity_clustering.cpp # Executable demo for Iso-Density clustering
+├── main_voxel_dbscan.cpp      # Executable demo for Voxel-Level DBSCAN
+└── README.md                  # Project documentation
 ```
 
 ---
@@ -159,14 +193,16 @@ Lin-DBSCAN/
 - A C++17 compliant compiler (`g++`, `clang++`, or MSVC).
 - *(Optional for 2D visualization)* Python 3 with `matplotlib` (`pip install matplotlib`).
 
-### Compile the Voxel-Level DBSCAN Executable
+---
+
+### Executable 1: Voxel-Level DBSCAN (`voxel_dbscan.exe`)
+
+#### Compilation:
 ```powershell
 g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/VoxelDBSCAN.cpp main_voxel_dbscan.cpp -o voxel_dbscan.exe
 ```
 
-### Command-Line Personalization
-`voxel_dbscan.exe` supports highly customizable command-line arguments:
-
+#### Command-Line Arguments:
 ```text
 Options:
   -n, --points <int>         Total number of points to generate (default: 600)
@@ -174,16 +210,9 @@ Options:
   -e, --epsilon <float>      Voxel edge size / DBSCAN epsilon (default: 1.5)
   -m, --min-pts <int>        MinPts required in neighborhood (default: 5)
   -b, --bounds <min> <max>   Symmetric boundaries for all axes (e.g. -b -50 50)
-      --min-x <float>        Minimum boundary for X axis
-      --max-x <float>        Maximum boundary for X axis
-      --min-y <float>        Minimum boundary for Y axis
-      --max-y <float>        Maximum boundary for Y axis
-      --min-z <float>        Minimum boundary for Z axis (3D only)
-      --max-z <float>        Maximum boundary for Z axis (3D only)
   -k, --clusters <int>       Number of synthetic cluster centers (default: 4)
       --cluster-std <float>  Spread (std deviation) of cluster points (default: 2.0)
       --noise <float>        Fraction of uniform random noise [0.0 - 1.0] (default: 0.1)
-      --seed <int>           Random seed for reproducibility (default: 42)
       --no-plot              Do not display matplotlib plot window in 2D
   -h, --help                 Display help message and exit
 ```
@@ -195,27 +224,64 @@ Options:
 
 # 3D Clustering with 10,000 points across bounds [-100, 100]
 .\voxel_dbscan.exe -d 3 -n 10000 -e 2.5 -m 8 -k 6 -b -100 100
-
-# 2D Clustering without plot display (for batch or headless environments)
-.\voxel_dbscan.exe -d 2 -n 800 --no-plot
 ```
 
-### Run the Test Suites
+---
 
-**1. Voxel-Level DBSCAN Tests:**
+### Executable 2: Iso-Density Clustering (`isodensity_clustering.exe`)
+
+#### Compilation:
 ```powershell
+g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/IsoDensityClustering.cpp main_isodensity_clustering.cpp -o isodensity_clustering.exe
+```
+
+#### Command-Line Arguments:
+```text
+Iso-Density Clustering Options:
+  -n, --points <int>             Total points to generate (default: 1200)
+  -d, --dim <2|3>                Dimensions: 2 or 3 (default: 2)
+  -e, --epsilon <float>          Voxel size (default: 1.5)
+      --min-voxel-pts <int>      Minimum points per valid voxel (default: 2)
+      --max-diff <int>           Max |rho(u) - rho(v)| between adjacent voxels (default: 8)
+      --min-ratio <float>        Min density ratio min(d1, d2)/max(d1, d2) [0.0 - 1.0] (default: 0.0)
+      --max-cluster-diff <int>   Max density difference from seed voxel (default: -1 / disabled)
+      --min-cluster-pts <int>    Minimum total points in a cluster (default: 10)
+  -b, --bounds <min> <max>       Symmetric spatial bounds (e.g. -b -50 50)
+  -k, --clusters <int>           Number of distinct cluster centers (default: 3)
+      --cluster-std <float>      Standard deviation of clusters (default: 2.0)
+      --noise <float>            Fraction of uniform background noise (default: 0.1)
+      --no-plot                  Do not display 2D visualization window
+  -h, --help                     Display help message and exit
+```
+
+#### Example Runs:
+```powershell
+# 2D Iso-Density clustering separating touching multi-density regimes
+.\isodensity_clustering.exe -d 2 -n 1500 -e 1.5 --max-diff 6
+
+# 3D Iso-Density clustering with 5,000 points
+.\isodensity_clustering.exe -d 3 -n 5000 -e 2.0 --max-diff 10 -b -60 60
+```
+
+---
+
+### Run All Test Suites
+
+```powershell
+# 1. Iso-Density Clustering Tests
+g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/IsoDensityClustering.cpp tests/test_isodensity_clustering.cpp -o test_isodensity.exe
+.\test_isodensity.exe
+
+# 2. Voxel-Level DBSCAN Tests
 g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/VoxelDBSCAN.cpp tests/test_voxel_dbscan.cpp -o test_voxel_dbscan.exe
 .\test_voxel_dbscan.exe
-```
 
-**2. Point-Level DBSCAN Tests:**
-```powershell
+# 3. Point-Level DBSCAN Tests
 g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/PointDBSCAN.cpp tests/test_point_dbscan.cpp -o test_point_dbscan.exe
 .\test_point_dbscan.exe
-```
 
-**3. Voxel Grid Core Tests:**
-```powershell
+# 4. Voxel Grid Core Tests
 g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp tests/test_voxel_grid.cpp -o test_voxel_grid.exe
 .\test_voxel_grid.exe
+```
 ```
