@@ -37,6 +37,13 @@ struct VoxelHash {
     }
 };
 
+// Voxel cell storing point indices and voxel-level clustering state
+struct VoxelCell {
+    std::vector<int> pointIndices;
+    int clusterID = -1; // -1: unclassified / noise
+    bool isCore = false;
+};
+
 class VoxelGrid {
     public:
         explicit VoxelGrid(float epsilon); // Constructor sets the voxel size
@@ -60,11 +67,21 @@ class VoxelGrid {
         // Get points within Euclidean distance (defaults to epsilon/voxelSize)
         std::vector<int> getNeighborsWithinDistance(const Point& p, const std::vector<Point>& allPoints, float maxDist = -1.0f) const;
 
+        // Voxel-level operations for grid algorithms
+        std::vector<VoxelKey> getOccupiedVoxelKeys() const;
+        std::vector<VoxelKey> getNeighborVoxelKeys(const VoxelKey& center, bool includeSelf = false) const;
+
+        const VoxelCell* getCell(const VoxelKey& key) const;
+        VoxelCell* getCell(const VoxelKey& key);
+
+        const std::unordered_map<VoxelKey, VoxelCell, VoxelHash>& getGrid() const { return grid; }
+        std::unordered_map<VoxelKey, VoxelCell, VoxelHash>& getGrid() { return grid; }
+
         float getVoxelSize() const { return voxelSize; }
         std::size_t numVoxels() const { return grid.size(); }
 
     private:
         float voxelSize;
-        // The "Engine": Maps a VoxelKey to a list of Point Indices
-        std::unordered_map<VoxelKey, std::vector<int>, VoxelHash> grid;
+        // The "Engine": Maps a VoxelKey to a VoxelCell
+        std::unordered_map<VoxelKey, VoxelCell, VoxelHash> grid;
 };

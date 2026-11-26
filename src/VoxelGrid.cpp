@@ -22,7 +22,7 @@ VoxelKey VoxelGrid::getVoxelKey(const Point& p) const {
 
 void VoxelGrid::addPoint(const Point& p, int pointIndex) {
     VoxelKey key = getVoxelKey(p);
-    grid[key].push_back(pointIndex);
+    grid[key].pointIndices.push_back(pointIndex);
 }
 
 void VoxelGrid::build(const std::vector<Point>& points) {
@@ -46,7 +46,9 @@ std::vector<int> VoxelGrid::getNeighbors(const Point& p) const {
                 VoxelKey neighborKey{center.ix + dx, center.iy + dy, center.iz + dz};
                 auto it = grid.find(neighborKey);
                 if (it != grid.end()) {
-                    candidates.insert(candidates.end(), it->second.begin(), it->second.end());
+                    candidates.insert(candidates.end(),
+                                     it->second.pointIndices.begin(),
+                                     it->second.pointIndices.end());
                 }
             }
         }
@@ -75,4 +77,39 @@ std::vector<int> VoxelGrid::getNeighborsWithinDistance(const Point& p, const std
     }
 
     return exactNeighbors;
+}
+
+std::vector<VoxelKey> VoxelGrid::getOccupiedVoxelKeys() const {
+    std::vector<VoxelKey> keys;
+    keys.reserve(grid.size());
+    for (const auto& pair : grid) {
+        keys.push_back(pair.first);
+    }
+    return keys;
+}
+
+std::vector<VoxelKey> VoxelGrid::getNeighborVoxelKeys(const VoxelKey& center, bool includeSelf) const {
+    std::vector<VoxelKey> neighbors;
+    neighbors.reserve(includeSelf ? 27 : 26);
+    for (int dx = -1; dx <= 1; ++dx) {
+        for (int dy = -1; dy <= 1; ++dy) {
+            for (int dz = -1; dz <= 1; ++dz) {
+                if (!includeSelf && dx == 0 && dy == 0 && dz == 0) {
+                    continue;
+                }
+                neighbors.push_back({center.ix + dx, center.iy + dy, center.iz + dz});
+            }
+        }
+    }
+    return neighbors;
+}
+
+const VoxelCell* VoxelGrid::getCell(const VoxelKey& key) const {
+    auto it = grid.find(key);
+    return (it != grid.end()) ? &(it->second) : nullptr;
+}
+
+VoxelCell* VoxelGrid::getCell(const VoxelKey& key) {
+    auto it = grid.find(key);
+    return (it != grid.end()) ? &(it->second) : nullptr;
 }

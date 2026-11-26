@@ -1,11 +1,14 @@
-#include <iostream>
-#include <vector>
+#include "PointDBSCAN.h"
 #include <queue>
-#include "VoxelGrid.h"
 
-// Run DBSCAN clustering using the VoxelGrid for O(1) expected neighborhood lookups
-void runDBSCAN(std::vector<Point>& points, float epsilon, int minPts) {
-    VoxelGrid grid(epsilon);
+PointDBSCAN::PointDBSCAN(float epsilon, int minPts)
+    : epsilon(epsilon), minPts(minPts), grid(epsilon) {}
+
+int PointDBSCAN::fit(std::vector<Point>& points) {
+    if (points.empty()) {
+        return 0;
+    }
+
     grid.build(points);
 
     int clusterId = 0;
@@ -19,11 +22,9 @@ void runDBSCAN(std::vector<Point>& points, float epsilon, int minPts) {
 
         std::vector<int> neighbors = grid.getNeighborsWithinDistance(points[i], points, epsilon);
 
-        // Core point check
         if (static_cast<int>(neighbors.size()) < minPts) {
             points[i].clusterID = -1; // Noise
         } else {
-            // Start a new cluster
             points[i].clusterID = clusterId;
             std::queue<int> queue;
             for (int neighborIdx : neighbors) {
@@ -47,7 +48,6 @@ void runDBSCAN(std::vector<Point>& points, float epsilon, int minPts) {
                         }
                     }
                 } else if (points[currIdx].clusterID == -1) {
-                    // Previously marked as noise, now border point
                     points[currIdx].clusterID = clusterId;
                 }
             }
@@ -55,39 +55,5 @@ void runDBSCAN(std::vector<Point>& points, float epsilon, int minPts) {
         }
     }
 
-    std::cout << "DBSCAN finished. Identified " << clusterId << " cluster(s).\n";
-}
-
-int main() {
-    std::cout << "Lin-DBSCAN Voxelization Demo\n";
-
-    // Create sample points: two distinct clusters and some noise
-    std::vector<Point> points = {
-        // Cluster 0 (around origin)
-        {0.0f, 0.0f, 0.0f},
-        {0.1f, 0.2f, 0.0f},
-        {0.2f, 0.1f, 0.1f},
-        {0.0f, 0.1f, 0.2f},
-
-        // Cluster 1 (around (10, 10, 10))
-        {10.0f, 10.0f, 10.0f},
-        {10.1f, 10.2f, 10.0f},
-        {10.2f, 10.1f, 10.1f},
-        {10.0f, 10.1f, 10.2f},
-
-        // Noise
-        {50.0f, 50.0f, 50.0f}
-    };
-
-    float epsilon = 0.5f;
-    int minPts = 3;
-
-    runDBSCAN(points, epsilon, minPts);
-
-    for (size_t i = 0; i < points.size(); ++i) {
-        std::cout << "Point " << i << " (" << points[i].x << ", " << points[i].y << ", " << points[i].z
-                  << ") -> Cluster: " << points[i].clusterID << "\n";
-    }
-
-    return 0;
+    return clusterId;
 }

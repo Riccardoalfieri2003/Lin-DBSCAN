@@ -2,7 +2,7 @@
     "tasks": [
         {
             "type": "cppbuild",
-            "label": "C/C++: Build Lin-DBSCAN",
+            "label": "C/C++: Build Voxel-Level DBSCAN",
             "command": "g++",
             "args": [
                 "-fdiagnostics-color=always",
@@ -12,9 +12,10 @@
                 "-g",
                 "-I${workspaceFolder}/include",
                 "${workspaceFolder}/src/VoxelGrid.cpp",
-                "${workspaceFolder}/main.cpp",
+                "${workspaceFolder}/src/VoxelDBSCAN.cpp",
+                "${workspaceFolder}/main_voxel_dbscan.cpp",
                 "-o",
-                "${workspaceFolder}/lin_dbscan.exe"
+                "${workspaceFolder}/voxel_dbscan.exe"
             ],
             "options": {
                 "cwd": "${workspaceFolder}"
@@ -26,7 +27,7 @@
                 "kind": "build",
                 "isDefault": true
             },
-            "detail": "Build main program with VoxelGrid."
+            "detail": "Build Voxel-Level DBSCAN demo."
         }
     ],
     "version": "2.0.0"
