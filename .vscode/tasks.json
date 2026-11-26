@@ -54,6 +54,32 @@
             ],
             "group": "build",
             "detail": "Build Iso-Density (Density-Similarity) clustering demo."
+        },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: Build Occupancy Connected-Components",
+            "command": "g++",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-g",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/VoxelGrid.cpp",
+                "${workspaceFolder}/src/OccupancyClusterExtraction.cpp",
+                "${workspaceFolder}/main_occupancy_clustering.cpp",
+                "-o",
+                "${workspaceFolder}/occupancy_clustering.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "Build Occupancy Connected-Components (Euclidean Extraction) demo."
         }
     ],
     "version": "2.0.0"
