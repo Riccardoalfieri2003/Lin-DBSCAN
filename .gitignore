@@ -1,0 +1,14 @@
+# Executables and objects
+*.exe
+*.o
+*.obj
+*.pdb
+*.ilk
+
+# Build directories
+build/*
+!build/
+
+# VS Code and editor files
+.vscode/*
+!.vscode/tasks.json
