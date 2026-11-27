@@ -106,6 +106,32 @@
             ],
             "group": "build",
             "detail": "Build Density-Peak / Watershed Gradient clustering demo."
+        },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: Build Surface Normal & Geometric Region Growing",
+            "command": "g++",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-g",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/VoxelGrid.cpp",
+                "${workspaceFolder}/src/RegionGrowingClustering.cpp",
+                "${workspaceFolder}/main_region_growing_clustering.cpp",
+                "-o",
+                "${workspaceFolder}/region_growing_clustering.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "Build Surface Normal & Geometric Region Growing clustering demo."
         }
     ],
     "version": "2.0.0"

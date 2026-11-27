@@ -60,10 +60,17 @@ $$\mathcal{N}_\epsilon(p) = \{ q \in D \mid \|p - q\|_2 \le \epsilon \}$$
    - Uses the 27 neighbor voxels as an $O(1)$ candidate generator, followed by exact Euclidean distance checks $\|p - q\|_2 \le \epsilon$.
    - **Time Complexity**: **$O(N)$ expected**.
 
-7. **Modular Project Layout & Test Suites**:
-   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `IsoDensityClustering.h`, `OccupancyClusterExtraction.h`, `WatershedGradientClustering.h`, `PointDBSCAN.h`).
-   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `IsoDensityClustering.cpp`, `OccupancyClusterExtraction.cpp`, `WatershedGradientClustering.cpp`, `PointDBSCAN.cpp`).
-   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, point DBSCAN, iso-density, occupancy extraction, and watershed gradient clustering.
+7. **Surface Normal & Geometric Region Growing (`RegionGrowingClustering`)**:
+   - Estimates a local surface normal and curvature per voxel via PCA of the neighborhood point cloud.
+   - Grows regions across adjacent voxels whose normals are aligned: $\vec{n}_1 \cdot \vec{n}_2 \ge \cos\theta$.
+   - Curvature gate rejects scattered or mixed-surface voxels before seeding or expanding regions.
+   - Extracts planar and geometric structures (walls, floors, obstacles) from 3D point clouds.
+   - **Time Complexity**: **$O(N + V)$** strictly linear time.
+
+8. **Modular Project Layout & Test Suites**:
+   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `IsoDensityClustering.h`, `OccupancyClusterExtraction.h`, `WatershedGradientClustering.h`, `PointDBSCAN.h`, `RegionGrowingClustering.h`).
+   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `IsoDensityClustering.cpp`, `OccupancyClusterExtraction.cpp`, `WatershedGradientClustering.cpp`, `PointDBSCAN.cpp`, `RegionGrowingClustering.cpp`).
+   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, point DBSCAN, iso-density, occupancy extraction, watershed gradient clustering, and surface normal region growing.
    - Executable demos with interactive 2D Matplotlib visualization.
 
 ---
@@ -188,20 +195,52 @@ When two distinct physical objects or clusters touch (e.g. adjacent pedestrians,
 6. **Point Assignment ($O(N)$)**:
    Points inherit their containing voxel's cluster ID in $O(N)$ time.
 
+### Surface Normal & Geometric Region Growing Algorithm
+
+Standard density-based and occupancy-based methods treat all occupied voxels equivalently. They cannot distinguish between a flat wall, a curved object surface, or a noise cluster — all three can have similar point counts. **Surface Normal & Geometric Region Growing** leverages the *local geometry* of the point distribution within and around each voxel to segment geometric structures such as planar walls, floors, and obstacle surfaces.
+
+**Core insight**: points lying on a smooth surface are coplanar within their local neighborhood. The covariance matrix of those points is rank-deficient: two large eigenvalues capture the in-plane spread, and the smallest eigenvalue's eigenvector is the **surface normal**.
+
+1. **Voxel Grid Construction ($O(N)$)**:
+   All $N$ points are inserted into voxel cells of edge length $\epsilon$.
+
+2. **Per-Voxel Surface Feature Estimation ($O(N + V)$)**:
+   For each occupied voxel $V$ with $\ge \text{minPointsPerVoxel}$ points, gather all points from its $(2r+1)^3$ neighborhood cube (radius $r = \text{normalNeighborVoxels}$):
+   $$\mathcal{P}(V) = \bigcup_{\Delta \in [-r,r]^3} \text{Points in Grid}(k_V + \Delta)$$
+   Compute the 3×3 covariance matrix of $\mathcal{P}(V)$ about its centroid $\bar{p}$:
+   $$\Sigma = \frac{1}{|\mathcal{P}|} \sum_{p_i \in \mathcal{P}} (p_i - \bar{p})(p_i - \bar{p})^\top$$
+   Decompose $\Sigma$ via iterative Jacobi eigenvalue decomposition. The eigenvector $\vec{n}$ corresponding to the **smallest eigenvalue** $\lambda_0$ is the **surface normal**. The **surface variation** (curvature) is:
+   $$\kappa = \frac{\lambda_0}{\lambda_0 + \lambda_1 + \lambda_2} = \frac{\lambda_0}{\text{tr}(\Sigma)}$$
+   A perfectly planar neighborhood yields $\kappa \approx 0$; an isotropic (scattered) neighborhood yields $\kappa \approx 1/3$.
+
+3. **Region Growing via Normal Alignment ($O(V)$)**:
+   For each unvisited voxel $V_s$ with $\kappa(V_s) \le \text{maxCurvature}$, start a new region $C$ and push $V_s$ into a BFS queue. For each dequeued voxel $u$, inspect all 26-adjacent voxels $v$:
+   - Skip if $v$ is already assigned or above the curvature threshold.
+   - Compute the absolute normal dot product (normals are sign-ambiguous):
+     $$d = |\vec{n}_u \cdot \vec{n}_v|$$
+   - If $d \ge \text{minNormalDot}$ ($= \cos\theta_{\max}$), assign $v$ to region $C$ and enqueue it.
+
+4. **Cluster Size Filtering ($O(V)$)**:
+   Regions with total point count below $\text{minClusterPoints}$ or above $\text{maxClusterPoints}$ are discarded (all member voxels reset to noise).
+
+5. **Point Labeling ($O(N)$)**:
+   Each point inherits its containting voxel's cluster ID.
+
 ---
 
 ## 4. Computational Complexity & Advantages
 
-| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN | Iso-Density Clustering | Occupancy Extraction | Watershed Gradient Clustering |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
-| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel |
-| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** | **$O(N + V)$** | **$O(N + V)$** *(Fastest)* | **$O(N + V)$** |
-| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** |
-| **Density Sensitivity** | Fixed threshold | Fixed threshold | Fixed threshold | Fixed threshold | **Multi-density bands** | **Binary (Occupied/Empty)** | **Gradients & Peaks** |
-| **Separates Touching Densities** | No | No | No | No | **Yes** | No | **Yes (via valleys/saddles)** |
-| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ |
-| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) |
+| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN | Iso-Density Clustering | Occupancy Extraction | Watershed Gradient Clustering | Region Growing |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
+| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel |
+| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** | **$O(N + V)$** | **$O(N + V)$** *(Fastest)* | **$O(N + V)$** | **$O(N + V)$** |
+| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** |
+| **Density Sensitivity** | Fixed threshold | Fixed threshold | Fixed threshold | Fixed threshold | **Multi-density bands** | **Binary (Occupied/Empty)** | **Gradients & Peaks** | Minimum per voxel |
+| **Separates Touching Densities** | No | No | No | No | **Yes** | No | **Yes (via valleys/saddles)** | **Yes (via normal divergence)** |
+| **Geometry Awareness** | None | None | None | None | None | None | None | **Surface normals & curvature** |
+| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ |
+| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) |
 
 ### Key Advantages:
 - **Graph Reduction ($V \ll N$)**: In typical LiDAR clouds (e.g., $10^6$ points), points are tightly concentrated on surfaces and objects. Many points fall into the same voxels, compressing the problem into tens of thousands of active voxels ($V$). The BFS traversal runs only over $V$ elements.
@@ -209,20 +248,11 @@ When two distinct physical objects or clusters touch (e.g. adjacent pedestrians,
 - **Linear Memory & Time**: Both insertion and cluster assignment scale strictly with $O(N)$.
 - **Occupancy Extraction Speed**: Avoids density gradient calculations, maximizing throughput for real-time robotic perception.
 - **Touching Cluster Separation**: Watershed gradient ascent splits touching objects where standard DBSCAN and Euclidean extraction merge them.
+- **Geometry-Aware Segmentation**: Surface Normal Region Growing segments planar structures (walls, floors) by surface normal alignment, independently of point density.
 
 ---
 
-## 5. Roadmap: Remaining Planned Algorithms
-
-The voxel grid serves as a foundation for multiple grid-based spatial algorithms:
-
-1. **Surface Normal & Geometric Region Growing**:
-   - Computes local covariance and normal vectors for each voxel.
-   - Merges adjacent voxels sharing aligned surface normals ($\vec{n}_1 \cdot \vec{n}_2 \ge \cos \theta$) to extract planar and geometric structures (walls, floors, obstacles).
-
----
-
-## 6. Directory Structure
+## 5. Directory Structure
 
 ```text
 Lin-DBSCAN/
@@ -230,32 +260,38 @@ Lin-DBSCAN/
 │   ├── IsoDensityClustering.h         # Iso-Density / Similarity clustering declaration
 │   ├── OccupancyClusterExtraction.h   # Occupancy Connected-Components declaration
 │   ├── PointDBSCAN.h                  # Point-level DBSCAN class declaration
+│   ├── RegionGrowingClustering.h      # Surface Normal & Region Growing declaration
 │   ├── VoxelDBSCAN.h                  # Voxel-level DBSCAN class declaration
 │   └── VoxelGrid.h                    # Core 3D spatial hash grid & VoxelCell definitions
 ├── src/
 │   ├── IsoDensityClustering.cpp       # Iso-Density clustering implementation
 │   ├── OccupancyClusterExtraction.cpp # Occupancy Connected-Components implementation
 │   ├── PointDBSCAN.cpp                # Point-level DBSCAN implementation
+│   ├── RegionGrowingClustering.cpp    # Surface Normal & Region Growing implementation
 │   ├── VoxelDBSCAN.cpp                # Voxel-level DBSCAN implementation
 │   └── VoxelGrid.cpp                  # Grid construction & neighborhood querying
 ├── tests/
-│   ├── test_isodensity_clustering.cpp # Unit tests for IsoDensityClustering
-│   ├── test_occupancy_clustering.cpp  # Unit tests for OccupancyClusterExtraction
-│   ├── test_point_dbscan.cpp          # Unit tests for PointDBSCAN
-│   ├── test_voxel_dbscan.cpp          # Unit tests for VoxelDBSCAN
-│   └── test_voxel_grid.cpp            # Unit tests for VoxelGrid hashing & bounds
+│   ├── test_isodensity_clustering.cpp    # Unit tests for IsoDensityClustering
+│   ├── test_occupancy_clustering.cpp     # Unit tests for OccupancyClusterExtraction
+│   ├── test_point_dbscan.cpp             # Unit tests for PointDBSCAN
+│   ├── test_region_growing_clustering.cpp# Unit tests for RegionGrowingClustering
+│   ├── test_voxel_dbscan.cpp             # Unit tests for VoxelDBSCAN
+│   ├── test_voxel_grid.cpp               # Unit tests for VoxelGrid hashing & bounds
+│   └── test_watershed_gradient_clustering.cpp # Unit tests for WatershedGradientClustering
 ├── .vscode/
 │   └── tasks.json                     # Build configurations for VS Code
 ├── .gitignore
 ├── main_isodensity_clustering.cpp     # Executable demo for Iso-Density clustering
 ├── main_occupancy_clustering.cpp      # Executable demo for Occupancy Connected-Components
+├── main_region_growing_clustering.cpp # Executable demo for Surface Normal Region Growing
 ├── main_voxel_dbscan.cpp              # Executable demo for Voxel-Level DBSCAN
+├── main_watershed_clustering.cpp      # Executable demo for Watershed Gradient Clustering
 └── README.md                          # Project documentation
 ```
 
 ---
 
-## 7. Building and Running
+## 6. Building and Running
 
 ### Prerequisites
 - A C++17 compliant compiler (`g++`, `clang++`, or MSVC).
@@ -349,4 +385,48 @@ g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/PointDBSCAN.cpp tes
 # 5. Voxel Grid Core Tests
 g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp tests/test_voxel_grid.cpp -o test_voxel_grid.exe
 .\test_voxel_grid.exe
+
+# 6. Watershed Gradient Clustering Tests
+g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/WatershedGradientClustering.cpp tests/test_watershed_gradient_clustering.cpp -o test_watershed.exe
+.\test_watershed.exe
+
+# 7. Surface Normal & Region Growing Tests
+g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/RegionGrowingClustering.cpp tests/test_region_growing_clustering.cpp -o test_region_growing.exe
+.\test_region_growing.exe
+```
+
+### Executable 4: Surface Normal & Geometric Region Growing (`region_growing_clustering.exe`)
+
+#### Compilation:
+```powershell
+g++ -std=c++17 -Wall -Wextra -Iinclude src/VoxelGrid.cpp src/RegionGrowingClustering.cpp main_region_growing_clustering.cpp -o region_growing_clustering.exe
+```
+
+#### Command-Line Arguments:
+```text
+Surface Normal & Geometric Region Growing Options:
+  -n, --points <int>             Total points to generate (default: 800)
+  -d, --dim <2|3>                Dimensions (default: 2)
+  -e, --epsilon <float>          Voxel size (default: 1.5)
+      --min-voxel-pts <int>      Minimum points required per occupied voxel (default: 3)
+      --normal-neighbors <int>   Neighborhood radius (in voxels) for surface normal estimation (default: 1)
+      --min-normal-dot <float>   Minimum normal dot product alignment threshold 0..1 (default: 0.90)
+      --max-curvature <float>    Maximum surface curvature for a valid region seed/grow (default: 0.15)
+      --min-cluster-pts <int>    Minimum total points for a valid cluster (default: 10)
+      --max-cluster-pts <int>    Maximum total points for a cluster (-1 for unlimited) (default: -1)
+  -b, --bounds <min> <max>       Symmetric spatial bounds (e.g. -b -50 50)
+  -k, --clusters <int>           Number of distinct cluster centers (default: 4)
+      --cluster-std <float>      Standard deviation of clusters (default: 2.0)
+      --noise <float>            Fraction of uniform background noise (default: 0.1)
+      --no-plot                  Do not display 2D visualization window
+  -h, --help                     Display help message
+```
+
+#### Example Runs:
+```powershell
+# 2D region growing with interactive plot
+.\region_growing_clustering.exe -d 2 -n 1500 -e 1.5 --normal-neighbors 1
+
+# 3D region growing over a large spatial volume
+.\region_growing_clustering.exe -d 3 -n 5000 -e 2.0 --normal-neighbors 2 -b -60 60
 ```
