@@ -22,6 +22,12 @@ struct VoxelKey {
     bool operator==(const VoxelKey& other) const {
         return ix == other.ix && iy == other.iy && iz == other.iz;
     }
+
+    bool operator<(const VoxelKey& other) const {
+        if (ix != other.ix) return ix < other.ix;
+        if (iy != other.iy) return iy < other.iy;
+        return iz < other.iz;
+    }
 };
 
 // Custom Hash logic for VoxelKey (Essential for O(N))

@@ -48,15 +48,22 @@ $$\mathcal{N}_\epsilon(p) = \{ q \in D \mid \|p - q\|_2 \le \epsilon \}$$
    - Fast cluster size bounding (`minClusterPoints` and `maxClusterPoints`).
    - **Time Complexity**: **$O(N + V)$** with lowest constant factor overhead.
 
-5. **Point-Level DBSCAN (`PointDBSCAN`)**:
+5. **Density-Peak / Watershed Gradient Clustering (`WatershedGradientClustering`)**:
+   - Computes local discrete density gradients across the 26-neighborhood.
+   - Propagates downhill/uphill flow paths toward local density maxima (peaks).
+   - Cleanly separates spatially touching clusters that have distinct density peaks and valleys.
+   - Handles flat peak plateaus robustly and supports optional saddle drop basin merging.
+   - **Time Complexity**: **$O(N + V)$** strictly linear time.
+
+6. **Point-Level DBSCAN (`PointDBSCAN`)**:
    - Classical point-level DBSCAN accelerated using the voxel grid.
    - Uses the 27 neighbor voxels as an $O(1)$ candidate generator, followed by exact Euclidean distance checks $\|p - q\|_2 \le \epsilon$.
    - **Time Complexity**: **$O(N)$ expected**.
 
-6. **Modular Project Layout & Test Suites**:
-   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `IsoDensityClustering.h`, `OccupancyClusterExtraction.h`, `PointDBSCAN.h`).
-   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `IsoDensityClustering.cpp`, `OccupancyClusterExtraction.cpp`, `PointDBSCAN.cpp`).
-   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, point DBSCAN, iso-density, and occupancy extraction.
+7. **Modular Project Layout & Test Suites**:
+   - `include/`: Header files (`VoxelGrid.h`, `VoxelDBSCAN.h`, `IsoDensityClustering.h`, `OccupancyClusterExtraction.h`, `WatershedGradientClustering.h`, `PointDBSCAN.h`).
+   - `src/`: Implementation files (`VoxelGrid.cpp`, `VoxelDBSCAN.cpp`, `IsoDensityClustering.cpp`, `OccupancyClusterExtraction.cpp`, `WatershedGradientClustering.cpp`, `PointDBSCAN.cpp`).
+   - `tests/`: Modular test suites covering grid math, negative coordinates, voxel DBSCAN, point DBSCAN, iso-density, occupancy extraction, and watershed gradient clustering.
    - Executable demos with interactive 2D Matplotlib visualization.
 
 ---
@@ -142,26 +149,66 @@ In real-time perception (e.g. automotive LiDAR, robotic obstacle avoidance), clu
 4. **Point Assignment ($O(N)$)**:
    Points inherit their containing voxel's cluster ID in a single $O(N)$ pass.
 
+### Density-Peak / Watershed Gradient Clustering Algorithm
+
+When two distinct physical objects or clusters touch (e.g. adjacent pedestrians, vehicles near barriers, touching cells), their spatial bounding boxes or active voxels form a continuous connected bridge. Both standard DBSCAN and Occupancy Clustering merge them into a single giant component.
+
+**Density-Peak / Watershed Gradient Clustering** separates touching objects by leveraging density topography:
+- Objects naturally possess higher point densities toward their centroids/surfaces.
+- The boundary where they touch forms a **density valley** (saddle zone).
+- By following the uphill discrete density gradient, every voxel flows into its respective local maximum (density peak).
+
+1. **Discrete Voxel Density Estimation**:
+   For each active voxel $V$ ($|V.\text{pointIndices}| \ge \text{minPointsPerVoxel}$):
+   - **Neighborhood-Smoothed** (default):
+     $$\rho(V) = \sum_{U \in \mathcal{N}_{27}(V)} |U.\text{pointIndices}|$$
+     Smooths out single-voxel point sampling noise across the 27-neighborhood.
+   - **Voxel Point Count**:
+     $$\rho(V) = |V.\text{pointIndices}|$$
+
+2. **Steepest Ascent Discrete Gradient**:
+   For each active voxel $u$, evaluate all active neighbors $v \in \mathcal{N}_{26}(u)$ with $\rho(v) > \rho(u)$:
+   $$g(u \to v) = \frac{\rho(v) - \rho(u)}{\|v - u\|_2}$$
+   where $\|v - u\|_2 = \sqrt{\Delta i_x^2 + \Delta i_y^2 + \Delta i_z^2}$.
+   The uphill parent $\text{parent}(u)$ is chosen as the neighbor maximizing $g(u \to v)$.
+
+3. **Plateau Resolution & Local Peak Identification**:
+   - Voxels on flat plateaus ($\rho(v) = \rho(u)$) that have a path to higher density are propagated toward that exit.
+   - Voxels that cannot reach any higher density form **Peak Plateaus** (local maxima).
+   - Adjacent plateau voxels are united into a single canonical peak representative.
+   - Peaks with $\rho(\text{peak}) \ge \text{minPeakDensity}$ receive a unique cluster ID; below this, they are marked noise.
+
+4. **Catchment Basin Assignment ($O(V)$)**:
+   Each voxel follows its parent chain with path compression until reaching its local peak:
+   $$\text{Cluster}(u) = \text{Cluster}(\text{Peak}(u))$$
+
+5. **Optional Saddle Depth Merging**:
+   If $\text{minSaddleDrop} > 0$, adjacent basins sharing a shallow saddle boundary ($\min(P_1, P_2) - \rho_{\text{saddle}} < \text{minSaddleDrop}$) are merged via Disjoint-Set Union (DSU) to avoid over-segmentation.
+
+6. **Point Assignment ($O(N)$)**:
+   Points inherit their containing voxel's cluster ID in $O(N)$ time.
+
 ---
 
 ## 4. Computational Complexity & Advantages
 
-| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN | Iso-Density Clustering | Occupancy Extraction |
-| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
-| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
-| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel |
-| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** | **$O(N + V)$** | **$O(N + V)$** *(Fastest)* |
-| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** |
-| **Density Sensitivity** | Fixed threshold | Fixed threshold | Fixed threshold | Fixed threshold | **Multi-density bands** | **Binary (Occupied/Empty)** |
-| **Separates Touching Densities** | No | No | No | No | **Yes** | No |
-| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ |
-| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) |
+| Feature / Metric | Naive DBSCAN | $k$-d Tree DBSCAN | Point-Level Voxel DBSCAN | Voxel-Level DBSCAN | Iso-Density Clustering | Occupancy Extraction | Watershed Gradient Clustering |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Index Construction** | None ($O(1)$) | $O(N \log N)$ | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) | $O(N)$ (Hash table) |
+| **Neighbor Query Time** | $O(N)$ per point | $O(\log N)$ average | $O(1)$ expected | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel | $O(1)$ per voxel |
+| **Total Time Complexity** | **$O(N^2)$** | **$O(N \log N)$** | **$O(N)$ expected** | **$O(N + V)$** | **$O(N + V)$** | **$O(N + V)$** *(Fastest)* | **$O(N + V)$** |
+| **Clustering Graph Size** | $N$ points | $N$ points | $N$ points | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** | **$V$ voxels ($V \ll N$)** |
+| **Density Sensitivity** | Fixed threshold | Fixed threshold | Fixed threshold | Fixed threshold | **Multi-density bands** | **Binary (Occupied/Empty)** | **Gradients & Peaks** |
+| **Separates Touching Densities** | No | No | No | No | **Yes** | No | **Yes (via valleys/saddles)** |
+| **Memory Overhead** | $O(1)$ extra | $O(N)$ pointer nodes | $O(N)$ hash buckets | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ | $O(N + V)$ |
+| **Memory Cache Locality** | Poor | Poor (tree hops) | Moderate (hash table) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) | High (voxel aggregation) |
 
 ### Key Advantages:
 - **Graph Reduction ($V \ll N$)**: In typical LiDAR clouds (e.g., $10^6$ points), points are tightly concentrated on surfaces and objects. Many points fall into the same voxels, compressing the problem into tens of thousands of active voxels ($V$). The BFS traversal runs only over $V$ elements.
 - **Constant Neighbor Queries**: Neighborhood lookups query a fixed 27-cell stencil regardless of total cloud size.
 - **Linear Memory & Time**: Both insertion and cluster assignment scale strictly with $O(N)$.
 - **Occupancy Extraction Speed**: Avoids density gradient calculations, maximizing throughput for real-time robotic perception.
+- **Touching Cluster Separation**: Watershed gradient ascent splits touching objects where standard DBSCAN and Euclidean extraction merge them.
 
 ---
 
@@ -169,11 +216,7 @@ In real-time perception (e.g. automotive LiDAR, robotic obstacle avoidance), clu
 
 The voxel grid serves as a foundation for multiple grid-based spatial algorithms:
 
-1. **Density-Peak / Watershed Gradient Clustering**:
-   - Computes local discrete density gradients across the 27-neighborhood.
-   - Traverses uphill toward local density maxima to cleanly separate touching clusters.
-
-2. **Surface Normal & Geometric Region Growing**:
+1. **Surface Normal & Geometric Region Growing**:
    - Computes local covariance and normal vectors for each voxel.
    - Merges adjacent voxels sharing aligned surface normals ($\vec{n}_1 \cdot \vec{n}_2 \ge \cos \theta$) to extract planar and geometric structures (walls, floors, obstacles).
 

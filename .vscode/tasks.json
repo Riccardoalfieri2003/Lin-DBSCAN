@@ -80,6 +80,32 @@
             ],
             "group": "build",
             "detail": "Build Occupancy Connected-Components (Euclidean Extraction) demo."
+        },
+        {
+            "type": "cppbuild",
+            "label": "C/C++: Build Density-Peak / Watershed Gradient Clustering",
+            "command": "g++",
+            "args": [
+                "-fdiagnostics-color=always",
+                "-std=c++17",
+                "-Wall",
+                "-Wextra",
+                "-g",
+                "-I${workspaceFolder}/include",
+                "${workspaceFolder}/src/VoxelGrid.cpp",
+                "${workspaceFolder}/src/WatershedGradientClustering.cpp",
+                "${workspaceFolder}/main_watershed_clustering.cpp",
+                "-o",
+                "${workspaceFolder}/watershed_clustering.exe"
+            ],
+            "options": {
+                "cwd": "${workspaceFolder}"
+            },
+            "problemMatcher": [
+                "$gcc"
+            ],
+            "group": "build",
+            "detail": "Build Density-Peak / Watershed Gradient clustering demo."
         }
     ],
     "version": "2.0.0"
